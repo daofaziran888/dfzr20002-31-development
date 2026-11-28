@@ -1,11 +1,16 @@
 """跨模块会展引擎路由：执行历史、进度推进、配额视图等集成接口。"""
 from __future__ import annotations
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Query
+from pydantic import BaseModel
 
 from app.services import exhibition
 
 exhibition_router = APIRouter(prefix="/api/exhibition", tags=["跨模块引擎"])
+
+
+class HandoverSignoffPayload(BaseModel):
+    supersede: bool = False
 
 
 @exhibition_router.get("/{booth_no}/history")
@@ -88,6 +93,119 @@ def issue_change_order(change_id: int) -> dict:
     if not result["ok"]:
         raise HTTPException(status_code=400, detail=result["reason"])
     return result
+
+
+# ---------- 变更影响筛选与撤回办理 ----------
+
+@exhibition_router.get("/change/{change_id}/impact")
+def change_impact(
+    change_id: int,
+    module: str | None = Query(default=None),
+    booth_no: str | None = Query(default=None),
+    keyword: str | None = Query(default=None),
+) -> dict:
+    """按变更单筛选受影响明细（进度节点 + 验收项），作为撤回入口。"""
+    result = exhibition.change_impact_details(
+        change_id, module=module, booth_no=booth_no, keyword=keyword)
+    if not result["ok"]:
+        raise HTTPException(status_code=404, detail=result["reason"])
+    return result
+
+
+@exhibition_router.post("/change/{change_id}/withdraw")
+def withdraw_change(
+    change_id: int,
+    module: str | None = Query(default=None),
+    booth_no: str | None = Query(default=None),
+    keyword: str | None = Query(default=None),
+) -> dict:
+    """提交撤回：只撤回该变更触及且仍待重办的明细，返回办理回执（含撤回号）。"""
+    result = exhibition.withdraw_change(
+        change_id, module=module, booth_no=booth_no, keyword=keyword)
+    if not result["ok"]:
+        raise HTTPException(status_code=400, detail=result["reason"])
+    return result
+
+
+@exhibition_router.get("/withdrawals/by-no/{receipt_no}")
+def withdrawal_by_no(receipt_no: str) -> dict:
+    """按撤回号回查办理回执。"""
+    result = exhibition.get_withdrawal_receipt(receipt_no)
+    if not result["ok"]:
+        raise HTTPException(status_code=404, detail=result["reason"])
+    return result
+
+
+@exhibition_router.get("/withdrawals/by-change/{change_id}")
+def withdrawals_by_change(change_id: int) -> dict:
+    """从变更单查看撤回办理回执。"""
+    return {
+        "change_id": change_id,
+        "receipts": exhibition.withdrawal_receipts_for_change(change_id),
+        "count": len(exhibition.withdrawal_receipts_for_change(change_id)),
+    }
+
+
+@exhibition_router.get("/withdrawals/by-booth/{booth_no}")
+def withdrawals_by_booth(booth_no: str) -> dict:
+    """从受影响节点（展位）查看撤回办理回执。"""
+    receipts = exhibition.withdrawal_receipts_for_booth(booth_no)
+    return {"booth_no": booth_no, "receipts": receipts, "count": len(receipts)}
+
+
+# ---------- 图纸签结回查 ----------
+
+@exhibition_router.get("/signoffs/{signoff_no}")
+def signoff_by_no(signoff_no: str) -> dict:
+    """按签结编号回查图纸签结（原图签结、修订图签结均可）。"""
+    signoff = exhibition.find_drawing_signoff(signoff_no)
+    if signoff is None:
+        raise HTTPException(status_code=404, detail=f"签结编号 {signoff_no} 不存在")
+    return {
+        "signoff": signoff,
+        "load_qualified": exhibition.signoff_has_qualified_load(signoff),
+    }
+
+
+# ---------- 交场核销与吊装受理 ----------
+
+@exhibition_router.get("/handover/{handover_id}/signoff")
+def handover_signoff(handover_id: int) -> dict:
+    """查看交场单的签结位置占用、已绑定签结及负荷凭据是否合格。"""
+    result = exhibition.handover_signoff_status(handover_id)
+    if not result["ok"]:
+        raise HTTPException(status_code=404, detail=result["reason"])
+    return result
+
+
+@exhibition_router.post("/handover/{handover_id}/confirm-with-signoff/{signoff_no}")
+def confirm_handover_signoff(handover_id: int, signoff_no: str, payload: HandoverSignoffPayload) -> dict:
+    """核销交场并绑定签结；同一签结位置冲突时需 supersede 显式接替。"""
+    result = exhibition.confirm_handover_with_signoff(
+        handover_id, signoff_no, supersede=payload.supersede)
+    if not result["ok"]:
+        raise HTTPException(status_code=400, detail=result["reason"])
+    return result
+
+
+@exhibition_router.get("/construction/{node_id}/hoisting-evaluation")
+def hoisting_evaluation(node_id: int) -> dict:
+    """吊装受理评估：查明哪张签结可受理，缺证时给出无法办理的原因。"""
+    result = exhibition.evaluate_hoisting(node_id)
+    if not result["ok"]:
+        # 业务性拒绝（缺证/无交场）以 200 返回结构化原因，前端据此展示无法办理说明
+        return result
+    return result
+
+
+@exhibition_router.post("/construction/{node_id}/hoisting")
+def do_hoisting(node_id: int) -> dict:
+    """办理吊装：交场签结含合格吊挂点负荷凭据后推进吊装节点。"""
+    result = exhibition.do_hoisting(node_id)
+    if not result["ok"]:
+        raise HTTPException(status_code=400, detail=result["reason"])
+    return result
+
 
 
 @exhibition_router.get("/conflicts")

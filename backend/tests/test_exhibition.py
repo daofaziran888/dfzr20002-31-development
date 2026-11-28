@@ -84,6 +84,20 @@ class TestDAGValidation(unittest.TestCase):
 
     def setUp(self):
         self.store = store
+        # DAG 前置校验需要明确的节点状态：基础结构搭建、强弱电布线已确认，
+        # 饰面安装及之后仍待确认（与种子中变更回退状态隔离）。
+        self._restore = {1: ("待确认", True), 2: ("待确认", True)}
+        for node_id in (1, 2):
+            node = self.store.find("construction", node_id)
+            self._restore[node_id] = (node["status"], node["pending"])
+            node["status"] = "已确认"
+            node["pending"] = False
+
+    def tearDown(self):
+        for node_id, (status, pending) in self._restore.items():
+            node = self.store.find("construction", node_id)
+            node["status"] = status
+            node["pending"] = pending
 
     def test_advance_with_unfinished_predecessor_rejected(self):
         """跳级推进（前置节点未完成）应被拦截：节点4'灯光影音联调'的前置'饰面安装'待确认。"""
@@ -99,7 +113,7 @@ class TestDAGValidation(unittest.TestCase):
         """拓扑排序应正确。"""
         nodes = self.store.rows("construction")
         order = exhibition.build_dag_order(nodes)
-        expected_order = ["基础结构搭建", "强弱电布线", "饰面安装", "灯光影音联调", "安全复查"]
+        expected_order = ["基础结构搭建", "强弱电布线", "饰面安装", "灯光影音联调", "安全复查", "桁架吊装"]
         self.assertEqual(order, expected_order, f"拓扑排序期待 {expected_order} 实际 {order}")
 
     def test_no_cycle_in_valid_dag(self):

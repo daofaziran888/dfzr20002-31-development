@@ -173,7 +173,7 @@ class TestCrossModuleSnapshot(unittest.TestCase):
         self.assertEqual(len(result.get("designs", [])), 1)
         self.assertEqual(len(result.get("materials", [])), 2)
         self.assertEqual(len(result.get("electricals", [])), 2)
-        self.assertEqual(len(result.get("constructions", [])), 5)
+        self.assertEqual(len(result.get("constructions", [])), 6)
         self.assertEqual(len(result.get("checklists", [])), 4)
         self.assertGreater(result.get("module_count", 0), 5,
                           "BOOT-A01应有超过5个关联模块")
@@ -263,8 +263,8 @@ class TestFullDataFlowChain(unittest.TestCase):
         self.assertLessEqual(circuits_total, design_load,
                             f"回路总功率{circuits_total}kW应≤设计负荷{design_load}kW")
 
-        # 进度节点：5个
-        self.assertEqual(len(snapshot["constructions"]), 5)
+        # 进度节点：6个
+        self.assertEqual(len(snapshot["constructions"]), 6)
         self.assertEqual(snapshot["constructions"][0]["节点名称"], "基础结构搭建")
 
         # 验收清单：4条
@@ -274,8 +274,8 @@ class TestFullDataFlowChain(unittest.TestCase):
         self.assertEqual(len(snapshot["safeties"]), 1)
         self.assertEqual(snapshot["safeties"][0]["检查点位"], "BOOT-A01")
 
-        # 交场单：1单
-        self.assertEqual(len(snapshot["handovers"]), 1)
+        # 交场单：A01 关联两单（常规交场 + 桁架吊装交场唯一签结位）
+        self.assertEqual(len(snapshot["handovers"]), 2)
 
         # 事件日志中应至少有变更传播操作
         self.assertGreaterEqual(snapshot["module_count"], 10)

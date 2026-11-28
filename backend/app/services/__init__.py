@@ -17,6 +17,8 @@ from app.services.furniture import FurnitureService
 from app.services.signage import SignageService
 from app.services.checklist import ChecklistService
 from app.services.change_order import ChangeOrderService
+from app.services.change_withdrawal import ChangeWithdrawalService
+from app.services.drawing_signoff import DrawingSignoffService
 from app.services.schedule import ScheduleService
 from app.services.handover import HandoverService
 from app.services.incident import IncidentService
@@ -37,6 +39,8 @@ SERVICES: dict[str, BaseModuleService] = {
     "signage": SignageService(),
     "checklist": ChecklistService(),
     "change_order": ChangeOrderService(),
+    "change_withdrawal": ChangeWithdrawalService(),
+    "drawing_signoff": DrawingSignoffService(),
     "schedule": ScheduleService(),
     "handover": HandoverService(),
     "incident": IncidentService(),

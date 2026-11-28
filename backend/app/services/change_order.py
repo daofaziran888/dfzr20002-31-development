@@ -15,20 +15,43 @@ class ChangeOrderService(BaseModuleService):
     LIST_FIELDS = ["变更内容", "影响展位", "施工班组", "签收时限", "登记编号", "负责人", "生效版本", "备注说明"]
     REQUIRED_FIELDS = ["变更内容", "影响展位", "施工班组"]
     STATUS_ORDER = ["草稿", "待确认", "已确认", "已撤回"]
-    ACTION_RULES = {"签发变更": "已确认", "提交确认": "待确认", "撤回记录": "已撤回"}
+    ACTION_RULES = {
+        "签发变更": "已确认",
+        "提交确认": "待确认",
+        "撤回变更": "已撤回",
+        "撤回记录": "已撤回",
+    }
     NEGATIVE_ACTIONS = []
-    RELATED_MODULES = ["construction", "checklist", "booth"]
+    RELATED_MODULES = ["construction", "checklist", "booth", "change_withdrawal", "drawing_signoff"]
 
     def validate_action(self, entry_id: int, action: str) -> tuple[bool, str]:
         if action == "签发变更":
             change = store.find(self.MODULE, entry_id)
             if change is None:
                 return False, "变更单不存在"
+        if action == "撤回变更":
+            change = store.find(self.MODULE, entry_id)
+            if change is None:
+                return False, "变更单不存在"
+            # 旧撤回号只对应一次办理：已有回执优先判定
+            if exhibition._existing_withdrawal(entry_id) is not None:
+                return False, "该变更已办理撤回，旧撤回号只对应一次办理"
+            if change.get("status") != "已确认":
+                return False, f"变更单当前状态为「{change.get('status', '')}」，仅已签发变更可撤回"
         return True, ""
 
     def run_action(self, entry_id: int, action: str) -> tuple[dict[str, Any] | None, str]:
         if action == "签发变更":
             result = exhibition.propagate_change_order(entry_id)
+            if not result["ok"]:
+                return None, result["reason"]
+            entry = store.find(self.MODULE, entry_id)
+            return entry, result["reason"]
+        if action == "撤回变更":
+            allowed, reason = self.validate_action(entry_id, action)
+            if not allowed:
+                return None, reason
+            result = exhibition.withdraw_change(entry_id)
             if not result["ok"]:
                 return None, result["reason"]
             entry = store.find(self.MODULE, entry_id)
